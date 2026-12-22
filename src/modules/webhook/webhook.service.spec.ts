@@ -2,7 +2,9 @@ import { ConfigService } from '@nestjs/config';
 import { DataSource } from 'typeorm';
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
+  NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { WebhookService } from './webhook.service';
@@ -16,6 +18,7 @@ import { Role } from '../rbac/role.entity';
 import { User } from '../user/user.entity';
 import { UserInvitation } from '../user/entities/user-invitation.entity';
 import { ConsoleWebhookDto } from './console-webhook.dto';
+import { AuditLog } from '../audit/audit-log.entity';
 import * as bcrypt from 'bcryptjs';
 import * as crypto from 'crypto';
 
@@ -825,6 +828,196 @@ describe('WebhookService', () => {
         }),
         manager,
       );
+    });
+  });
+
+  describe('tenant.owner_setup.resend', () => {
+    const tenant: Partial<Tenant> = {
+      id: 'tenant-1',
+      ownerEmail: 'owner@coffee.com',
+      status: TenantStatus.ACTIVE,
+    };
+
+    function setup(options: {
+      tenant?: Partial<Tenant> | null;
+      ownerByEmail?: Partial<User> | null;
+      ownerFallback?: Partial<User> | null;
+      proofCount?: number;
+    }) {
+      const tenantRepo = {
+        findOne: jest
+          .fn()
+          .mockResolvedValue(
+            options.tenant === undefined ? { ...tenant } : options.tenant,
+          ),
+        save: jest.fn(),
+      };
+      const userRepo = {
+        findOne: jest
+          .fn()
+          .mockResolvedValueOnce(
+            options.ownerByEmail === undefined
+              ? { id: 'owner-1', email: 'owner@coffee.com' }
+              : options.ownerByEmail,
+          )
+          .mockResolvedValueOnce(options.ownerFallback ?? null),
+      };
+      const auditRepo = {
+        count: jest.fn().mockResolvedValue(options.proofCount ?? 0),
+      };
+      const invitationRepo = {
+        update: jest.fn().mockResolvedValue({ affected: 1 }),
+        create: jest.fn((dto: Partial<UserInvitation>) => ({ ...dto })),
+        save: jest.fn((entity: Partial<UserInvitation>) =>
+          Promise.resolve(entity),
+        ),
+      };
+      const commandRepo = {
+        findOne: jest.fn().mockResolvedValue(null),
+        create: jest.fn((dto: Partial<ExternalCommand>) => ({ ...dto })),
+        save: jest.fn((entity: Partial<ExternalCommand>) =>
+          Promise.resolve(entity),
+        ),
+      };
+      const manager = {
+        getRepository: jest.fn((entityClass: unknown) => {
+          if (entityClass === Tenant) return tenantRepo;
+          if (entityClass === User) return userRepo;
+          if (entityClass === AuditLog) return auditRepo;
+          if (entityClass === UserInvitation) return invitationRepo;
+          if (entityClass === ExternalCommand) return commandRepo;
+          throw new Error('Unknown entity');
+        }),
+      };
+      const dataSource = {
+        transaction: jest.fn((cb: (m: typeof manager) => Promise<unknown>) =>
+          cb(manager),
+        ),
+      } as unknown as DataSource;
+      const service = new WebhookService(
+        dataSource,
+        mockConfigService,
+        mockAuditService,
+      );
+      return {
+        service,
+        tenantRepo,
+        userRepo,
+        auditRepo,
+        invitationRepo,
+        commandRepo,
+      };
+    }
+
+    const payload: ConsoleWebhookDto = {
+      event: 'tenant.owner_setup.resend',
+      eventId: 'evt-resend-1',
+      timestamp: new Date().toISOString(),
+      data: { tenantId: 'tenant-1' },
+    };
+
+    it('invalidates unused owner links and returns a fresh 72h setup URL', async () => {
+      const ctx = setup({});
+      const before = Date.now();
+
+      const result = await ctx.service.process(payload, apiKey);
+
+      expect(result).toEqual({
+        success: true,
+        message: 'Event processed successfully',
+        data: {
+          ownerSetupUrl: expect.stringContaining(
+            'https://saji.example.com/auth/set-password?token=',
+          ) as unknown,
+          expiresAt: expect.any(String) as unknown,
+        },
+      });
+      expect(ctx.userRepo.findOne).toHaveBeenCalledWith({
+        where: { tenantId: 'tenant-1', email: 'owner@coffee.com' },
+      });
+      expect(ctx.invitationRepo.update).toHaveBeenCalledWith(
+        { userId: 'owner-1', usedAt: expect.anything() as unknown },
+        { usedAt: expect.any(Date) as unknown },
+      );
+      expect(ctx.invitationRepo.save).toHaveBeenCalledWith(
+        expect.objectContaining({ userId: 'owner-1' }),
+      );
+      const saved = ctx.invitationRepo.save.mock.calls[0][0] as UserInvitation;
+      const hours = (saved.expiresAt.getTime() - before) / 3600_000;
+      expect(hours).toBeGreaterThan(71.9);
+      expect(hours).toBeLessThan(72.1);
+      expect(ctx.commandRepo.save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          eventId: 'evt-resend-1',
+          eventName: 'tenant.owner_setup.resend',
+        }),
+      );
+      expect(mockAuditRecord).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'tenant.owner_setup.resend',
+          tenantId: 'tenant-1',
+        }),
+        expect.anything(),
+      );
+      // The tenant row itself is not modified by a resend.
+      expect(ctx.tenantRepo.save).not.toHaveBeenCalled();
+    });
+
+    it('falls back to the oldest super admin when ownerEmail no longer matches', async () => {
+      const ctx = setup({
+        ownerByEmail: null,
+        ownerFallback: { id: 'owner-2', email: 'old@coffee.com' },
+      });
+
+      const result = await ctx.service.process(payload, apiKey);
+
+      expect(result.success).toBe(true);
+      expect(ctx.userRepo.findOne).toHaveBeenLastCalledWith({
+        where: { tenantId: 'tenant-1', isSuperAdmin: true },
+        order: { createdAt: 'ASC' },
+      });
+      expect(ctx.invitationRepo.save).toHaveBeenCalledWith(
+        expect.objectContaining({ userId: 'owner-2' }),
+      );
+    });
+
+    it('rejects with 409 OWNER_PASSWORD_ALREADY_SET when the owner already set a password', async () => {
+      const ctx = setup({ proofCount: 1 });
+
+      const error = await ctx.service
+        .process(payload, apiKey)
+        .catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(ConflictException);
+      expect((error as ConflictException).getResponse()).toEqual(
+        expect.objectContaining({ code: 'OWNER_PASSWORD_ALREADY_SET' }),
+      );
+      expect(ctx.invitationRepo.update).not.toHaveBeenCalled();
+      expect(ctx.invitationRepo.save).not.toHaveBeenCalled();
+      expect(ctx.commandRepo.save).not.toHaveBeenCalled();
+    });
+
+    it('rejects with 404 OWNER_NOT_FOUND when the tenant has no owner user', async () => {
+      const ctx = setup({ ownerByEmail: null, ownerFallback: null });
+
+      const error = await ctx.service
+        .process(payload, apiKey)
+        .catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(NotFoundException);
+      expect((error as NotFoundException).getResponse()).toEqual(
+        expect.objectContaining({ code: 'OWNER_NOT_FOUND' }),
+      );
+      expect(ctx.invitationRepo.save).not.toHaveBeenCalled();
+    });
+
+    it('throws ForbiddenException when the tenant is unknown', async () => {
+      const ctx = setup({ tenant: null });
+
+      await expect(ctx.service.process(payload, apiKey)).rejects.toThrow(
+        ForbiddenException,
+      );
+      expect(ctx.userRepo.findOne).not.toHaveBeenCalled();
     });
   });
 });

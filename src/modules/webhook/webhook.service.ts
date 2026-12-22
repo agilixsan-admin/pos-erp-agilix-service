@@ -1,11 +1,13 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
+  NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { DataSource, IsNull, Repository } from 'typeorm';
+import { DataSource, EntityManager, In, IsNull, Repository } from 'typeorm';
 import { ConsoleWebhookDto } from './console-webhook.dto';
 import { ExternalCommand } from './external-command.entity';
 import { Tenant } from '../tenant/tenant.entity';
@@ -14,6 +16,7 @@ import { AuditService } from '../audit/audit.service';
 import { TenantStatus } from '../tenant/tenant-status.enum';
 import { User } from '../user/user.entity';
 import { UserInvitation } from '../user/entities/user-invitation.entity';
+import { AuditLog } from '../audit/audit-log.entity';
 import {
   buildSetPasswordUrl,
   generateInvitationToken,
@@ -26,13 +29,22 @@ export interface TenantCreatedResult {
   expiresAt: string | null;
 }
 
+export const OWNER_SETUP_RESEND_EVENT = 'tenant.owner_setup.resend';
+
 const supportedEvents = new Set([
   'tenant.created',
   'tenant.updated',
   'tenant.locked',
   'tenant.unlocked',
   'tenant.deleted',
+  OWNER_SETUP_RESEND_EVENT,
 ]);
+
+/**
+ * Audit actions that prove the owner already knows a password they chose
+ * themselves (redeemed a setup link, or logged in successfully).
+ */
+const OWNER_PASSWORD_PROOF_ACTIONS = ['USER_PASSWORD_SET', 'USER_LOGIN'];
 
 @Injectable()
 export class WebhookService {
@@ -148,6 +160,14 @@ export class WebhookService {
             );
           }
         }
+      } else if (payload.event === OWNER_SETUP_RESEND_EVENT) {
+        if (!tenant)
+          throw new ForbiddenException({
+            success: false,
+            message: 'Tenant not found',
+            code: 'TENANT_NOT_FOUND',
+          });
+        ownerSetup = await this.resendOwnerInvitation(manager, tenant);
       } else {
         if (!tenant)
           throw new ForbiddenException({
@@ -207,7 +227,10 @@ export class WebhookService {
         manager,
       );
 
-      if (payload.event === 'tenant.created') {
+      if (
+        payload.event === 'tenant.created' ||
+        payload.event === OWNER_SETUP_RESEND_EVENT
+      ) {
         return {
           success: true,
           message: 'Event processed successfully',
@@ -216,6 +239,54 @@ export class WebhookService {
       }
       return { success: true, message: 'Event processed successfully' };
     });
+  }
+
+  /**
+   * Issue a fresh owner setup link (tenant.owner_setup.resend).
+   * Refuses when the owner has already chosen a password, so a resend can
+   * never be used to take over an account that is in use.
+   */
+  private async resendOwnerInvitation(
+    manager: EntityManager,
+    tenant: Tenant,
+  ): Promise<TenantCreatedResult> {
+    const userRepository = manager.getRepository(User);
+    const owner =
+      (await userRepository.findOne({
+        where: { tenantId: tenant.id, email: tenant.ownerEmail },
+      })) ??
+      (await userRepository.findOne({
+        where: { tenantId: tenant.id, isSuperAdmin: true },
+        order: { createdAt: 'ASC' },
+      }));
+    if (!owner)
+      throw new NotFoundException({
+        success: false,
+        message: 'Owner user not found',
+        code: 'OWNER_NOT_FOUND',
+      });
+
+    const passwordProof = await manager.getRepository(AuditLog).count({
+      where: {
+        tenantId: tenant.id,
+        actorId: owner.id,
+        action: In(OWNER_PASSWORD_PROOF_ACTIONS),
+      },
+    });
+    if (passwordProof > 0)
+      throw new ConflictException({
+        success: false,
+        message: 'Owner already set password',
+        code: 'OWNER_PASSWORD_ALREADY_SET',
+      });
+
+    const invitationRepository = manager.getRepository(UserInvitation);
+    // Invalidate earlier unused links (same approach as staff invitations).
+    await invitationRepository.update(
+      { userId: owner.id, usedAt: IsNull() },
+      { usedAt: new Date() },
+    );
+    return this.createOwnerInvitation(invitationRepository, owner.id);
   }
 
   private async createOwnerInvitation(
