@@ -31,6 +31,9 @@ export class Outlet {
   @Column({ type: 'varchar', nullable: true })
   phone!: string | null;
 
+  @Column({ type: 'varchar', length: 255, nullable: true })
+  email!: string | null;
+
   @Column({ default: 'ACTIVE' })
   status!: string;
 

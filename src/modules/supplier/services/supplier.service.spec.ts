@@ -169,6 +169,24 @@ describe('SupplierService', () => {
         }),
       );
     });
+
+    it('clears optional fields when null is sent', async () => {
+      supplierRepo.findOne.mockResolvedValue({ ...mockSupplier });
+      supplierRepo.save.mockImplementation((s) =>
+        Promise.resolve(s as Supplier),
+      );
+
+      const result = await service.update('tenant-1', 'supp-1', 'user-1', {
+        email: null,
+        phone: null,
+        notes: null,
+      });
+
+      expect(result.email).toBeNull();
+      expect(result.phone).toBeNull();
+      expect(result.notes).toBeNull();
+      expect(result.city).toBe('Jakarta');
+    });
   });
 
   describe('delete', () => {

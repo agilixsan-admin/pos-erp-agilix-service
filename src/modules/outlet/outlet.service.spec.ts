@@ -27,6 +27,7 @@ describe('OutletService', () => {
     code: 'MAIN',
     address: 'Jl. Sudirman No. 1',
     phone: '+628123456789',
+    email: 'main@outlet.test',
     status: 'ACTIVE',
   };
 
@@ -136,9 +137,13 @@ describe('OutletService', () => {
         code: 'CUSTOM',
         address: 'Jl. Thamrin',
         phone: '+6281111111',
+        email: 'custom@outlet.test',
       });
 
       expect(result.code).toBe('CUSTOM');
+      expect(mockRepo.create).toHaveBeenCalledWith(
+        expect.objectContaining({ email: 'custom@outlet.test' }),
+      );
       expect(mockAuditService.record).toHaveBeenCalledWith(
         expect.objectContaining({
           action: 'OUTLET_CREATED',
@@ -231,6 +236,25 @@ describe('OutletService', () => {
           action: 'OUTLET_UPDATED',
         }),
       );
+    });
+
+    it('sets and clears email', async () => {
+      mockRepo.findOne.mockResolvedValue({ ...mockOutlet });
+      mockRepo.save.mockImplementation((data: Outlet) => Promise.resolve(data));
+
+      const updated = await service.update('tenant-1', 'user-1', 'outlet-1', {
+        email: 'new@outlet.test',
+      });
+      expect(updated.email).toBe('new@outlet.test');
+
+      mockRepo.findOne.mockResolvedValue({ ...mockOutlet });
+      const cleared = await service.update('tenant-1', 'user-1', 'outlet-1', {
+        email: null,
+        phone: null,
+      });
+      expect(cleared.email).toBeNull();
+      expect(cleared.phone).toBeNull();
+      expect(cleared.address).toBe('Jl. Sudirman No. 1');
     });
 
     it('throws ConflictException if updated code already exists on another outlet', async () => {

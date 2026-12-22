@@ -4,8 +4,10 @@ import {
   IsNotEmpty,
   IsOptional,
   IsString,
+  MaxLength,
   MinLength,
 } from 'class-validator';
+import { IsNormalizedEmail } from '../../../common/validators/password-policy';
 
 export class CreateOutletDto {
   @IsString()
@@ -27,6 +29,11 @@ export class CreateOutletDto {
   phone?: string;
 
   @IsOptional()
+  @IsNormalizedEmail({ optional: true })
+  @MaxLength(255)
+  email?: string;
+
+  @IsOptional()
   @IsBoolean()
   isActive?: boolean;
 }
@@ -42,13 +49,21 @@ export class UpdateOutletDto {
   @MinLength(1)
   code?: string;
 
+  /** `null` or empty string clears the address. */
   @IsOptional()
   @IsString()
-  address?: string;
+  address?: string | null;
 
+  /** `null` or empty string clears the phone. */
   @IsOptional()
   @IsString()
-  phone?: string;
+  phone?: string | null;
+
+  /** `null` or empty string clears the email. */
+  @IsOptional()
+  @IsNormalizedEmail({ optional: true })
+  @MaxLength(255)
+  email?: string | null;
 
   @IsOptional()
   @IsString()

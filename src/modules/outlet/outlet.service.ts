@@ -115,6 +115,7 @@ export class OutletService {
       code,
       address: dto.address?.trim() ?? null,
       phone: dto.phone?.trim() ?? null,
+      email: dto.email || null,
       status: 'ACTIVE',
     });
 
@@ -182,6 +183,9 @@ export class OutletService {
     }
     if (dto.phone !== undefined) {
       outlet.phone = dto.phone ? dto.phone.trim() : null;
+    }
+    if (dto.email !== undefined) {
+      outlet.email = dto.email || null;
     }
     if (dto.status !== undefined) {
       outlet.status = dto.status;

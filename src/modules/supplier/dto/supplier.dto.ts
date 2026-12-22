@@ -65,6 +65,7 @@ export class CreateSupplierDto {
   status?: 'ACTIVE' | 'INACTIVE' = 'ACTIVE';
 }
 
+/** Optional fields accept `null` to clear the stored value. */
 export class UpdateSupplierDto {
   @IsOptional()
   @IsString()
@@ -75,45 +76,45 @@ export class UpdateSupplierDto {
   @IsOptional()
   @IsString()
   @MaxLength(50)
-  code?: string;
+  code?: string | null;
 
   @IsOptional()
   @IsString()
   @MaxLength(150)
-  contactPerson?: string;
+  contactPerson?: string | null;
 
   @IsOptional()
   @IsString()
   @MaxLength(50)
-  phone?: string;
+  phone?: string | null;
 
   @IsOptional()
   @IsNormalizedEmail({ optional: true })
   @MaxLength(150)
-  email?: string;
+  email?: string | null;
 
   @IsOptional()
   @IsString()
-  address?: string;
-
-  @IsOptional()
-  @IsString()
-  @MaxLength(100)
-  city?: string;
+  address?: string | null;
 
   @IsOptional()
   @IsString()
   @MaxLength(100)
-  province?: string;
+  city?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  province?: string | null;
 
   @IsOptional()
   @IsString()
   @MaxLength(20)
-  postalCode?: string;
+  postalCode?: string | null;
 
   @IsOptional()
   @IsString()
-  notes?: string;
+  notes?: string | null;
 
   @IsOptional()
   @IsIn(['ACTIVE', 'INACTIVE'])

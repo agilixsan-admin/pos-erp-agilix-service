@@ -38,6 +38,7 @@ import { UpdateEmailTemplateBrandingToSaji1700000000036 } from './1700000000036-
 import { AddClosedByToPosShiftsTable1700000000037 } from './1700000000037-AddClosedByToPosShiftsTable';
 import { AddUnitCostToInventoryStocks1700000000038 } from './1700000000038-AddUnitCostToInventoryStocks';
 import { MakeRolesTenantWideAndCreateUserOutlets1700000000039 } from './1700000000039-MakeRolesTenantWideAndCreateUserOutlets';
+import { AddEmailToOutlets1700000000040 } from './1700000000040-AddEmailToOutlets';
 
 export const ALL_MIGRATIONS = [
   Foundation1700000000000,
@@ -80,4 +81,5 @@ export const ALL_MIGRATIONS = [
   AddClosedByToPosShiftsTable1700000000037,
   AddUnitCostToInventoryStocks1700000000038,
   MakeRolesTenantWideAndCreateUserOutlets1700000000039,
+  AddEmailToOutlets1700000000040,
 ];
