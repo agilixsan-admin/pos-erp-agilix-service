@@ -15,6 +15,7 @@ import { Role } from '../rbac/role.entity';
 import { Outlet } from '../outlet/outlet.entity';
 import { Tenant } from '../tenant/tenant.entity';
 import { UserInvitation } from './entities/user-invitation.entity';
+import { hashInvitationToken } from './invitation-token.util';
 import { AuditService } from '../audit/audit.service';
 import { MailService } from '../mail/mail.service';
 import { CreateUserDto, QueryUserDto, UpdateUserDto } from './dto/user.dto';
@@ -53,7 +54,7 @@ export class UserService {
    * Internal helper to hash plain token using SHA-256
    */
   hashToken(token: string): string {
-    return crypto.createHash('sha256').update(token).digest('hex');
+    return hashInvitationToken(token);
   }
 
   /**
