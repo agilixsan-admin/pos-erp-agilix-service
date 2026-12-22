@@ -14,11 +14,15 @@ import { PosSettings } from '../settings/entities/pos-settings.entity';
 import { TenantStatus } from '../tenant/tenant-status.enum';
 import { Role } from '../rbac/role.entity';
 import { User } from '../user/user.entity';
+import { UserInvitation } from '../user/entities/user-invitation.entity';
 import { ConsoleWebhookDto } from './console-webhook.dto';
+import * as bcrypt from 'bcryptjs';
+import * as crypto from 'crypto';
 
 describe('WebhookService', () => {
   jest.setTimeout(20000);
   const apiKey = 'test-console-api-key';
+  const frontendUrl = 'https://saji.example.com/';
 
   const mockAuditRecord = jest.fn().mockResolvedValue(undefined);
   const mockAuditService = {
@@ -28,6 +32,7 @@ describe('WebhookService', () => {
   const mockConfigService = {
     get: jest.fn((key: string) => {
       if (key === 'console.apiKey') return apiKey;
+      if (key === 'app.frontendUrl') return frontendUrl;
       return undefined;
     }),
   } as unknown as ConfigService;
@@ -227,6 +232,12 @@ describe('WebhookService', () => {
           Promise.resolve(entity),
         ),
       };
+      const invitationRepo = {
+        create: jest.fn((dto: Partial<UserInvitation>) => ({ ...dto })),
+        save: jest.fn((entity: Partial<UserInvitation>) =>
+          Promise.resolve(entity),
+        ),
+      };
 
       const manager = {
         getRepository: jest.fn((entityClass: unknown) => {
@@ -234,6 +245,7 @@ describe('WebhookService', () => {
           if (entityClass === Outlet) return outletRepo;
           if (entityClass === Role) return roleRepo;
           if (entityClass === User) return userRepo;
+          if (entityClass === UserInvitation) return invitationRepo;
           if (entityClass === PosSettings) return settingsRepo;
           if (entityClass === ExternalCommand) return commandRepo;
           throw new Error('Unknown entity');
@@ -273,7 +285,14 @@ describe('WebhookService', () => {
       expect(result).toEqual({
         success: true,
         message: 'Event processed successfully',
+        data: {
+          ownerSetupUrl: expect.stringContaining(
+            'https://saji.example.com/auth/set-password?token=',
+          ) as unknown,
+          expiresAt: expect.any(String) as unknown,
+        },
       });
+      expect(invitationRepo.save).toHaveBeenCalledTimes(1);
 
       // Verifies Tenant creation
       expect(tenantRepo.create).toHaveBeenCalledWith(
@@ -330,6 +349,152 @@ describe('WebhookService', () => {
         }),
         manager,
       );
+    });
+
+    describe('owner password setup invitation', () => {
+      const basePayload = (eventId: string): ConsoleWebhookDto => ({
+        event: 'tenant.created',
+        eventId,
+        timestamp: new Date().toISOString(),
+        data: {
+          tenantId: 'tenant-owner-1',
+          businessName: 'Warung Saji',
+          ownerName: 'Siti',
+          ownerEmail: 'siti@saji.id',
+          planType: 'PRO',
+          outletCount: 1,
+          initialPassword: 'Password123!',
+        },
+      });
+
+      const buildService = (existingUser: Partial<User> | null) => {
+        const tenantRepo = {
+          findOne: jest.fn().mockResolvedValue(null),
+          create: jest.fn((dto: Partial<Tenant>) => ({ ...dto })),
+          save: jest.fn((entity: Partial<Tenant>) => Promise.resolve(entity)),
+        };
+        const userRepo = {
+          findOne: jest.fn().mockResolvedValue(existingUser),
+          create: jest.fn((dto: Partial<User>) => ({ ...dto })),
+          save: jest.fn((entity: Partial<User>) =>
+            Promise.resolve({ ...entity, id: 'user-owner-42' }),
+          ),
+        };
+        const settingsRepo = {
+          findOne: jest.fn().mockResolvedValue(null),
+          create: jest.fn((dto: Partial<PosSettings>) => ({ ...dto })),
+          save: jest.fn((entity: Partial<PosSettings>) =>
+            Promise.resolve(entity),
+          ),
+        };
+        const commandRepo = {
+          findOne: jest.fn().mockResolvedValue(null),
+          create: jest.fn((dto: Partial<ExternalCommand>) => ({ ...dto })),
+          save: jest.fn((entity: Partial<ExternalCommand>) =>
+            Promise.resolve(entity),
+          ),
+        };
+        const invitationRepo = {
+          create: jest.fn((dto: Partial<UserInvitation>) => ({ ...dto })),
+          save: jest.fn((entity: Partial<UserInvitation>) =>
+            Promise.resolve(entity),
+          ),
+        };
+        const manager = {
+          getRepository: jest.fn((entityClass: unknown) => {
+            if (entityClass === Tenant) return tenantRepo;
+            if (entityClass === User) return userRepo;
+            if (entityClass === UserInvitation) return invitationRepo;
+            if (entityClass === PosSettings) return settingsRepo;
+            if (entityClass === ExternalCommand) return commandRepo;
+            throw new Error('Unknown entity');
+          }),
+        };
+        const dataSource = {
+          transaction: jest.fn((cb: (m: typeof manager) => Promise<unknown>) =>
+            cb(manager),
+          ),
+        } as unknown as DataSource;
+        const service = new WebhookService(
+          dataSource,
+          mockConfigService,
+          mockAuditService,
+        );
+        return { service, userRepo, invitationRepo };
+      };
+
+      it('does not give the new owner the shared default password (nor initialPassword)', async () => {
+        const { service, userRepo } = buildService(null);
+
+        await service.process(basePayload('evt-owner-pw'), apiKey);
+
+        const savedUser = userRepo.save.mock.calls[0][0];
+        expect(typeof savedUser.passwordHash).toBe('string');
+        await expect(
+          bcrypt.compare('Password123!', savedUser.passwordHash as string),
+        ).resolves.toBe(false);
+        expect(savedUser.status).toBe('ACTIVE');
+        expect(savedUser.isSuperAdmin).toBe(true);
+      });
+
+      it('saves a hashed invitation token expiring in 72h by default and returns the setup URL', async () => {
+        const { service, invitationRepo } = buildService(null);
+        const before = Date.now();
+
+        const result = await service.process(
+          basePayload('evt-owner-invite'),
+          apiKey,
+        );
+
+        const after = Date.now();
+        expect(invitationRepo.save).toHaveBeenCalledTimes(1);
+        const invitation = invitationRepo.save.mock.calls[0][0];
+        expect(invitation.userId).toBe('user-owner-42');
+        expect(invitation.tokenHash).toMatch(/^[a-f0-9]{64}$/);
+
+        const expiresAtMs = (invitation.expiresAt as Date).getTime();
+        const ttl = 72 * 3600 * 1000;
+        expect(expiresAtMs).toBeGreaterThanOrEqual(before + ttl);
+        expect(expiresAtMs).toBeLessThanOrEqual(after + ttl);
+
+        const data = (
+          result as {
+            data: { ownerSetupUrl: string | null; expiresAt: string | null };
+          }
+        ).data;
+        const prefix = 'https://saji.example.com/auth/set-password?token=';
+        expect(data.ownerSetupUrl?.startsWith(prefix)).toBe(true);
+        expect(data.expiresAt).toBe(
+          (invitation.expiresAt as Date).toISOString(),
+        );
+
+        const plainToken = (data.ownerSetupUrl as string).slice(prefix.length);
+        expect(plainToken).toMatch(/^[a-f0-9]{64}$/);
+        expect(invitation.tokenHash).not.toBe(plainToken);
+        expect(
+          crypto.createHash('sha256').update(plainToken).digest('hex'),
+        ).toBe(invitation.tokenHash);
+      });
+
+      it('does not create an invitation when the owner user already exists', async () => {
+        const { service, userRepo, invitationRepo } = buildService({
+          id: 'existing-user',
+          email: 'siti@saji.id',
+        });
+
+        const result = await service.process(
+          basePayload('evt-owner-existing'),
+          apiKey,
+        );
+
+        expect(userRepo.save).not.toHaveBeenCalled();
+        expect(invitationRepo.save).not.toHaveBeenCalled();
+        expect(result).toEqual({
+          success: true,
+          message: 'Event processed successfully',
+          data: { ownerSetupUrl: null, expiresAt: null },
+        });
+      });
     });
 
     it('rejects tenant.created with invalid outletCount', async () => {

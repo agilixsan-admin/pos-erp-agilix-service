@@ -5,7 +5,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { DataSource, IsNull } from 'typeorm';
+import { DataSource, IsNull, Repository } from 'typeorm';
 import { ConsoleWebhookDto } from './console-webhook.dto';
 import { ExternalCommand } from './external-command.entity';
 import { Tenant } from '../tenant/tenant.entity';
@@ -13,7 +13,18 @@ import { PosSettings } from '../settings/entities/pos-settings.entity';
 import { AuditService } from '../audit/audit.service';
 import { TenantStatus } from '../tenant/tenant-status.enum';
 import { User } from '../user/user.entity';
+import { UserInvitation } from '../user/entities/user-invitation.entity';
+import {
+  buildSetPasswordUrl,
+  generateInvitationToken,
+} from '../user/invitation-token.util';
 import * as bcrypt from 'bcryptjs';
+import * as crypto from 'crypto';
+
+export interface TenantCreatedResult {
+  ownerSetupUrl: string | null;
+  expiresAt: string | null;
+}
 
 const supportedEvents = new Set([
   'tenant.created',
@@ -51,6 +62,10 @@ export class WebhookService {
 
       const tenantRepository = manager.getRepository(Tenant);
       let tenant = await tenantRepository.findOne({ where: { id: tenantId } });
+      let ownerSetup: TenantCreatedResult = {
+        ownerSetupUrl: null,
+        expiresAt: null,
+      };
       if (payload.event === 'tenant.created') {
         if (!tenant) {
           const outletCount = Number(payload.data.outletCount ?? 1);
@@ -87,15 +102,13 @@ export class WebhookService {
             where: { email: tenant.ownerEmail },
           });
           if (!existingUser) {
-            const rawPassword =
-              typeof payload.data.initialPassword === 'string' &&
-              payload.data.initialPassword.trim()
-                ? payload.data.initialPassword.trim()
-                : 'Password123!';
+            // Owner gets an unusable random password; they set their own
+            // password through the one-time setup link (same as staff invites).
+            const rawPassword = crypto.randomBytes(24).toString('hex');
             const saltRounds = Number(process.env.BCRYPT_SALT_ROUNDS ?? 12);
             const passwordHash = await bcrypt.hash(rawPassword, saltRounds);
 
-            await userRepository.save(
+            const savedOwner = await userRepository.save(
               userRepository.create({
                 tenantId,
                 outletId: null,
@@ -106,6 +119,11 @@ export class WebhookService {
                 isSuperAdmin: true,
                 status: 'ACTIVE',
               }),
+            );
+
+            ownerSetup = await this.createOwnerInvitation(
+              manager.getRepository(UserInvitation),
+              savedOwner.id,
             );
           }
 
@@ -189,8 +207,37 @@ export class WebhookService {
         manager,
       );
 
+      if (payload.event === 'tenant.created') {
+        return {
+          success: true,
+          message: 'Event processed successfully',
+          data: ownerSetup,
+        };
+      }
       return { success: true, message: 'Event processed successfully' };
     });
+  }
+
+  private async createOwnerInvitation(
+    invitationRepository: Repository<UserInvitation>,
+    userId: string,
+  ): Promise<TenantCreatedResult> {
+    const { plainToken, tokenHash } = generateInvitationToken();
+    const expiryHours = Number(
+      this.config.get<number>('app.ownerInvitationExpiresHours') ?? 72,
+    );
+    const expiresAt = new Date(Date.now() + expiryHours * 3600 * 1000);
+
+    await invitationRepository.save(
+      invitationRepository.create({ userId, tokenHash, expiresAt }),
+    );
+
+    const frontendUrl =
+      this.config.get<string>('app.frontendUrl') ?? 'http://localhost:3000';
+    return {
+      ownerSetupUrl: buildSetPasswordUrl(frontendUrl, plainToken),
+      expiresAt: expiresAt.toISOString(),
+    };
   }
 
   private verifyApiKey(apiKey: string | undefined) {
