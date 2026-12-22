@@ -1,3 +1,4 @@
+import { ApiTags } from '@nestjs/swagger';
 import { Body, Controller, Param, ParseUUIDPipe, Post } from '@nestjs/common';
 import { PrinterService } from '../services/printer.service';
 import { DispatchOrderDto, PrintOrderDto } from '../dto/printer.dto';
@@ -8,6 +9,7 @@ import {
 } from '../../../common/decorators/permissions.decorator';
 import { User } from '../../user/user.entity';
 
+@ApiTags('Orders')
 @Controller('orders')
 export class OrderPrintController {
   constructor(private readonly printerService: PrinterService) {}

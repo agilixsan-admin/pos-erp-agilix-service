@@ -1,3 +1,4 @@
+import { ApiTags } from '@nestjs/swagger';
 import { Controller, Get, Query } from '@nestjs/common';
 import { AuditService } from '../audit.service';
 import { QueryAuditLogDto } from '../dto/query-audit-log.dto';
@@ -5,6 +6,7 @@ import { CurrentUser } from '../../../common/decorators/current-user.decorator';
 import { Permissions } from '../../../common/decorators/permissions.decorator';
 import { User } from '../../user/user.entity';
 
+@ApiTags('Audit Logs')
 @Controller('audit-logs')
 export class AuditLogController {
   constructor(private readonly auditService: AuditService) {}

@@ -1,3 +1,4 @@
+import { ApiTags } from '@nestjs/swagger';
 import {
   Body,
   Controller,
@@ -29,6 +30,7 @@ import {
 import { User } from '../../user/user.entity';
 import { resolveEffectiveOutletId } from '../../../common/utils/outlet-scoping.util';
 
+@ApiTags('Products')
 @Controller('products')
 export class ProductController {
   constructor(private readonly productService: ProductService) {}

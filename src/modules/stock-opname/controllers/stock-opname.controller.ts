@@ -1,3 +1,4 @@
+import { ApiTags } from '@nestjs/swagger';
 import {
   Body,
   Controller,
@@ -23,6 +24,7 @@ import {
   resolveEffectiveOutletId,
 } from '../../../common/utils/outlet-scoping.util';
 
+@ApiTags('Stock Opnames')
 @Controller('stock-opnames')
 export class StockOpnameController {
   constructor(private readonly stockOpnameService: StockOpnameService) {}

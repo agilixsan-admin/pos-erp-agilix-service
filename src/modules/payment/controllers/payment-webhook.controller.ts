@@ -1,3 +1,4 @@
+import { ApiTags } from '@nestjs/swagger';
 import {
   Body,
   Controller,
@@ -10,6 +11,7 @@ import { PaymentService } from '../services/payment.service';
 import { Public } from '../../../common/decorators/public.decorator';
 
 @Public()
+@ApiTags('Webhooks - Payment')
 @Controller('webhooks/payment')
 export class PaymentWebhookController {
   constructor(private readonly paymentService: PaymentService) {}

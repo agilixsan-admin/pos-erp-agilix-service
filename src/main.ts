@@ -3,11 +3,9 @@ import { NestFactory } from '@nestjs/core';
 import { Logger, ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NestExpressApplication } from '@nestjs/platform-express';
+import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { DataSource } from 'typeorm';
-import { join } from 'path';
-import * as fs from 'fs';
 import helmet from 'helmet';
-import * as swaggerUi from 'swagger-ui-express';
 import * as express from 'express';
 import { AppModule } from './app.module';
 import { AccessLogInterceptor } from './common/interceptors/access-log.interceptor';
@@ -76,56 +74,27 @@ async function bootstrap() {
     }),
   );
 
-  // Swagger UI — only enabled when SWAGGER=development or SWAGGER=staging
-  const swaggerEnv = config.get<string>('swagger');
-  if (swaggerEnv === 'development' || swaggerEnv === 'staging') {
-    const swaggerFile =
-      swaggerEnv === 'staging' ? 'swaggerStaging.json' : 'swagger.json';
-
-    const swaggerDocPath = join(
-      process.cwd(),
-      'documentation',
-      'web',
-      swaggerFile,
-    );
-
-    if (fs.existsSync(swaggerDocPath)) {
-      const swaggerDocument = JSON.parse(
-        fs.readFileSync(swaggerDocPath, 'utf8'),
-      ) as Record<string, unknown>;
-
-      // Merge all path/*.json files into the base swagger document
-      const pathDir = join(process.cwd(), 'documentation', 'web', 'path');
-      if (fs.existsSync(pathDir)) {
-        const pathFiles = fs
-          .readdirSync(pathDir)
-          .filter((f) => f.endsWith('.json'));
-        const mergedPaths: Record<string, unknown> = {};
-        for (const file of pathFiles) {
-          const content = JSON.parse(
-            fs.readFileSync(join(pathDir, file), 'utf8'),
-          ) as { paths?: Record<string, unknown> };
-          if (content.paths) {
-            Object.assign(mergedPaths, content.paths);
-          }
-        }
-        swaggerDocument['paths'] = mergedPaths;
-      }
-
-      // Dynamically remove static host & schemes so Swagger UI automatically uses
-      // current browser host & port (e.g. localhost:4500 instead of hardcoded localhost:3000)
-      delete swaggerDocument['host'];
-      delete swaggerDocument['schemes'];
-
-      app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(swaggerDocument));
-
-      const port = config.get<number>('port') ?? 3000;
-      logger.log(`Swagger UI available at http://localhost:${port}/api-docs`);
-    }
-  }
-
   const port = config.get<number>('port') ?? 3000;
   const nodeEnv = config.get<string>('nodeEnv', 'development');
+
+  // Generated OpenAPI docs (from controllers/DTOs via the nest-cli swagger
+  // plugin). Enabled outside production, or in production with
+  // SWAGGER_ENABLED=true. Served outside the api/v1 prefix; documented paths
+  // still include the global prefix.
+  const generatedDocsEnabled =
+    nodeEnv !== 'production' || config.get<boolean>('swaggerEnabled', false);
+  if (generatedDocsEnabled) {
+    const openApiConfig = new DocumentBuilder()
+      .setTitle('Agilix SAJI POS API')
+      .setVersion('1.0')
+      .addBearerAuth()
+      .addSecurityRequirements('bearer')
+      .build();
+    const openApiDocument = SwaggerModule.createDocument(app, openApiConfig);
+    SwaggerModule.setup('api/docs', app, openApiDocument, {
+      jsonDocumentUrl: 'api/docs-json',
+    });
+  }
   const dbHost = config.get<string>('database.host', 'localhost');
   const dbPort = config.get<number>('database.port', 5432);
   const dbName = config.get<string>('database.name', 'aglix_pos');
@@ -163,8 +132,8 @@ async function bootstrap() {
     `  [Payment]   Dynamic QRIS Provider : ${qrisProvider.toUpperCase()}`,
   );
   logger.log(`  [API Base]  http://localhost:${port}/api/v1`);
-  if (swaggerEnv === 'development' || swaggerEnv === 'staging') {
-    logger.log(`  [Swagger]   http://localhost:${port}/api-docs`);
+  if (generatedDocsEnabled) {
+    logger.log(`  [OpenAPI]   http://localhost:${port}/api/docs`);
   }
   logger.log(
     '================================================================',

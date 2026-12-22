@@ -1,3 +1,4 @@
+import { ApiTags } from '@nestjs/swagger';
 import {
   Body,
   Controller,
@@ -23,6 +24,7 @@ import {
   UpdateTaxDto,
 } from '../dto/tax.dto';
 
+@ApiTags('Settings - Taxes')
 @Controller('settings/taxes')
 export class TaxController {
   constructor(private readonly taxService: TaxService) {}

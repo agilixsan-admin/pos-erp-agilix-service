@@ -1,3 +1,4 @@
+import { ApiTags } from '@nestjs/swagger';
 import {
   Controller,
   Get,
@@ -7,6 +8,7 @@ import {
 import { DataSource } from 'typeorm';
 import { Public } from './common/decorators/public.decorator';
 
+@ApiTags('Health')
 @Controller('health')
 export class HealthController {
   constructor(

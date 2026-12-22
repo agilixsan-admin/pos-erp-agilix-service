@@ -1,3 +1,4 @@
+import { ApiTags } from '@nestjs/swagger';
 import {
   Body,
   Controller,
@@ -23,6 +24,7 @@ import {
 import { User } from '../../user/user.entity';
 import { resolveEffectiveOutletId } from '../../../common/utils/outlet-scoping.util';
 
+@ApiTags('Tables')
 @Controller('tables')
 export class TableController {
   constructor(private readonly tableService: TableService) {}

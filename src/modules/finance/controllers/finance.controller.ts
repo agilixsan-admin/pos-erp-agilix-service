@@ -1,3 +1,4 @@
+import { ApiTags } from '@nestjs/swagger';
 import {
   BadRequestException,
   Body,
@@ -37,6 +38,7 @@ import {
 import { User } from '../../user/user.entity';
 import { resolveEffectiveOutletId } from '../../../common/utils/outlet-scoping.util';
 
+@ApiTags('Finance')
 @Controller('finance')
 export class FinanceController {
   constructor(

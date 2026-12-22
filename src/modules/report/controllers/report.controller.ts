@@ -1,3 +1,4 @@
+import { ApiTags } from '@nestjs/swagger';
 import { Controller, Get, Query } from '@nestjs/common';
 import { ReportService } from '../report.service';
 import {
@@ -14,6 +15,7 @@ import { User } from '../../user/user.entity';
 
 import { resolveEffectiveOutletId } from '../../../common/utils/outlet-scoping.util';
 
+@ApiTags('Reports')
 @Controller('reports')
 export class ReportController {
   constructor(private readonly reportService: ReportService) {}

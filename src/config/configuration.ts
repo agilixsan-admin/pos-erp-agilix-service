@@ -32,7 +32,7 @@ export default () => ({
     ttl: Number(process.env.THROTTLE_TTL ?? 60000),
     limit: Number(process.env.THROTTLE_LIMIT ?? 120),
   },
-  swagger: process.env.SWAGGER ?? '',
+  swaggerEnabled: process.env.SWAGGER_ENABLED === 'true',
   storage: {
     driver: process.env.STORAGE_DRIVER ?? 's3',
     s3: {

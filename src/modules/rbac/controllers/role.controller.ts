@@ -1,3 +1,4 @@
+import { ApiTags } from '@nestjs/swagger';
 import {
   Body,
   Controller,
@@ -15,6 +16,7 @@ import { User } from '../../user/user.entity';
 import { RoleService } from '../services/role.service';
 import { CreateRoleDto, QueryRoleDto, UpdateRoleDto } from '../dto/role.dto';
 
+@ApiTags('Roles')
 @Controller('roles')
 export class RoleController {
   constructor(private readonly roleService: RoleService) {}

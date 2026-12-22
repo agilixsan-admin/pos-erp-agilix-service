@@ -10,7 +10,6 @@ RUN npm ci
 
 COPY tsconfig*.json nest-cli.json ./
 COPY src/ ./src/
-COPY documentation/ ./documentation/
 
 RUN npm run build
 
@@ -27,7 +26,6 @@ COPY package*.json ./
 RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
 
 COPY --from=builder /app/dist ./dist
-COPY --from=builder /app/documentation ./documentation
 
 USER node
 

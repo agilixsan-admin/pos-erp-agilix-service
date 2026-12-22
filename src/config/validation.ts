@@ -28,10 +28,9 @@ export const configurationValidationSchema = Joi.object({
     .allow('')
     .when('NODE_ENV', { is: 'production', then: Joi.required() }),
   THROTTLE_TTL: Joi.number().default(60000),
-  SWAGGER: Joi.string()
-    .valid('development', 'staging', 'production', 'disabled')
-    .optional()
-    .allow(''),
+  // Generated OpenAPI docs (/api/docs) are always on outside production;
+  // set to true to expose them in production as well.
+  SWAGGER_ENABLED: Joi.boolean().truthy('true').falsy('false').default(false),
   STORAGE_DRIVER: Joi.string().valid('s3', 'minio', 'local').default('s3'),
   S3_ENDPOINT: Joi.string().optional().allow(''),
   S3_REGION: Joi.string().default('us-east-1'),
