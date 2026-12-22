@@ -2,7 +2,6 @@ import { Transform, Type } from 'class-transformer';
 import {
   IsArray,
   IsBoolean,
-  IsEmail,
   IsIn,
   IsInt,
   IsNotEmpty,
@@ -11,20 +10,22 @@ import {
   IsUUID,
   Max,
   Min,
-  MinLength,
 } from 'class-validator';
+import {
+  IsNormalizedEmail,
+  IsPasswordPolicy,
+} from '../../../common/validators/password-policy';
 
 export class CreateUserDto {
   @IsString()
   @IsNotEmpty()
   name!: string;
 
-  @IsEmail()
+  @IsNormalizedEmail()
   @IsNotEmpty()
   email!: string;
 
-  @IsString()
-  @MinLength(6)
+  @IsPasswordPolicy()
   @IsOptional()
   password?: string;
 
@@ -62,8 +63,7 @@ export class UpdateUserDto {
   @IsOptional()
   name?: string;
 
-  @IsString()
-  @MinLength(6)
+  @IsPasswordPolicy()
   @IsOptional()
   password?: string;
 

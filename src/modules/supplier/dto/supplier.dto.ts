@@ -9,6 +9,7 @@ import {
   MaxLength,
   Min,
 } from 'class-validator';
+import { IsNormalizedEmail } from '../../../common/validators/password-policy';
 
 export class CreateSupplierDto {
   @IsString()
@@ -32,7 +33,7 @@ export class CreateSupplierDto {
   phone?: string;
 
   @IsOptional()
-  @IsString()
+  @IsNormalizedEmail({ optional: true })
   @MaxLength(150)
   email?: string;
 
@@ -87,7 +88,7 @@ export class UpdateSupplierDto {
   phone?: string;
 
   @IsOptional()
-  @IsString()
+  @IsNormalizedEmail({ optional: true })
   @MaxLength(150)
   email?: string;
 

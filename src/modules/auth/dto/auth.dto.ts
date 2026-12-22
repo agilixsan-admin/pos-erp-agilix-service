@@ -1,7 +1,11 @@
-import { IsEmail, IsNotEmpty, IsString, MinLength } from 'class-validator';
+import { IsNotEmpty, IsString, MinLength } from 'class-validator';
+import {
+  IsNormalizedEmail,
+  IsPasswordPolicy,
+} from '../../../common/validators/password-policy';
 
 export class LoginDto {
-  @IsEmail()
+  @IsNormalizedEmail()
   email!: string;
 
   @IsString()
@@ -26,13 +30,11 @@ export class SetPasswordDto {
   @IsNotEmpty()
   token!: string;
 
-  @IsString()
-  @MinLength(6)
+  @IsPasswordPolicy()
   password!: string;
 }
 
 export class ChangePasswordDto {
-  @IsString()
-  @MinLength(6)
+  @IsPasswordPolicy()
   newPassword!: string;
 }
