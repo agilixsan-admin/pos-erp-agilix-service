@@ -82,5 +82,8 @@ export default () => ({
   app: {
     frontendUrl: process.env.FRONTEND_URL ?? 'http://localhost:3000',
     invitationExpiresHours: Number(process.env.INVITATION_EXPIRES_HOURS ?? 24),
+    ownerInvitationExpiresHours: Number(
+      process.env.OWNER_INVITATION_EXPIRES_HOURS ?? 72,
+    ),
   },
 });

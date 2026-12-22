@@ -57,4 +57,5 @@ export const configurationValidationSchema = Joi.object({
     .truthy('true')
     .falsy('false')
     .default(false),
+  OWNER_INVITATION_EXPIRES_HOURS: Joi.number().integer().min(1).optional(),
 }).unknown(true);
