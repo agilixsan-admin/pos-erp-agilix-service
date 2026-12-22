@@ -78,13 +78,13 @@ npm run start:debug
 npm run start:prod
 ```
 
-Setelah berjalan, API dapat diakses di `http://localhost:<PORT>/api/v1` (default port lihat `.env`). Health check tersedia di `/health` (di luar prefix versi API). Dokumentasi Swagger aktif jika `SWAGGER=development` atau `staging` (lihat `.env.example`).
+Setelah berjalan, API dapat diakses di `http://localhost:<PORT>/api/v1` (default port lihat `.env`). Health check tersedia di `/health` (di luar prefix versi API). Dokumentasi OpenAPI (generated) tersedia di `/api/docs` (JSON: `/api/docs-json`) saat `NODE_ENV` bukan `production`, atau di production jika `SWAGGER_ENABLED=true`.
 
 ## Testing
 
 ```bash
 # unit test
-npm run test
+npm test -- --maxWorkers=2
 
 # e2e test
 npm run test:e2e
@@ -113,15 +113,17 @@ src/
 ├── common/        # filter, interceptor, guard, decorator bersama
 ├── config/        # konfigurasi aplikasi
 ├── database/      # data source, migration, seed
-├── modules/        # domain modules (auth, tenant, outlet, user, rbac,
-│                   #   product, recipe, inventory, order, table, payment,
-│                   #   packaging, printer, storage, webhook, audit, report, settings)
+├── modules/       # domain modules (audit, auth, finance, inventory, mail,
+│                  #   order, outlet, packaging, payment, printer, product,
+│                  #   purchase, rbac, recipe, report, settings, shift,
+│                  #   stock-opname, storage, supplier, table, tenant, user, webhook)
+├── test/          # hardening specs lintas modul
 ├── types/         # shared type definitions
 ├── health.controller.ts
 └── main.ts
 ```
 
-Dokumentasi arsitektur, business rules, API spec, dan panduan lain tersedia di folder [`doc/`](./doc).
+Aturan kerja untuk developer/AI ada di [`AGENTS.md`](./AGENTS.md). Business rules, domain model, kontrak webhook Console, dan panduan deployment ada di folder [`doc/`](./doc).
 
 ## Docker
 
