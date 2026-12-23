@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { EntityManager, Repository } from 'typeorm';
+import { EntityManager, In, Repository } from 'typeorm';
+import { User } from '../user/user.entity';
 import { AuditLog } from './audit-log.entity';
 import { QueryAuditLogDto } from './dto/query-audit-log.dto';
 
@@ -12,8 +13,14 @@ export interface AuditRecordOptions {
   metadata?: Record<string, unknown>;
 }
 
+/** Audit log row with the acting user's display details, when the actor is a user. */
+export type AuditLogWithActor = AuditLog & {
+  actorName: string | null;
+  actorEmail: string | null;
+};
+
 export interface PaginatedAuditLogs {
-  data: AuditLog[];
+  data: AuditLogWithActor[];
   meta: {
     page: number;
     limit: number;
@@ -27,6 +34,8 @@ export class AuditService {
   constructor(
     @InjectRepository(AuditLog)
     private readonly logs: Repository<AuditLog>,
+    @InjectRepository(User)
+    private readonly users: Repository<User>,
   ) {}
 
   /**
@@ -94,7 +103,8 @@ export class AuditService {
       qb.andWhere('log.createdAt <= :endDate', { endDate });
     }
 
-    const [data, total] = await qb.getManyAndCount();
+    const [logs, total] = await qb.getManyAndCount();
+    const data = await this.attachActors(tenantId, logs);
 
     return {
       data,
@@ -105,5 +115,38 @@ export class AuditService {
         totalPages: Math.ceil(total / limit),
       },
     };
+  }
+
+  /**
+   * Resolve actor names in one query. actor_id has no foreign key, so a user
+   * that was deleted since the event simply resolves to null.
+   */
+  private async attachActors(
+    tenantId: string,
+    logs: AuditLog[],
+  ): Promise<AuditLogWithActor[]> {
+    const userIds = [
+      ...new Set(
+        logs
+          .filter((log) => log.actorType === 'USER' && log.actorId)
+          .map((log) => log.actorId as string),
+      ),
+    ];
+    const users = userIds.length
+      ? await this.users.find({
+          select: { id: true, name: true, email: true },
+          where: { id: In(userIds), tenantId },
+        })
+      : [];
+    const byId = new Map(users.map((u) => [u.id, u]));
+
+    return logs.map((log) => {
+      const actor =
+        log.actorType === 'USER' && log.actorId ? byId.get(log.actorId) : null;
+      return Object.assign(log, {
+        actorName: actor?.name ?? null,
+        actorEmail: actor?.email ?? null,
+      });
+    });
   }
 }

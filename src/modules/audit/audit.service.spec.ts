@@ -2,6 +2,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { AuditService } from './audit.service';
 import { AuditLog } from './audit-log.entity';
+import { User } from '../user/user.entity';
 
 describe('AuditService', () => {
   let service: AuditService;
@@ -23,6 +24,10 @@ describe('AuditService', () => {
     createQueryBuilder: jest.fn(),
   };
 
+  const mockUserRepo = {
+    find: jest.fn(),
+  };
+
   beforeEach(async () => {
     jest.clearAllMocks();
 
@@ -32,6 +37,10 @@ describe('AuditService', () => {
         {
           provide: getRepositoryToken(AuditLog),
           useValue: mockRepo,
+        },
+        {
+          provide: getRepositoryToken(User),
+          useValue: mockUserRepo,
         },
       ],
     }).compile();
@@ -196,6 +205,63 @@ describe('AuditService', () => {
       mockRepo.createQueryBuilder.mockReturnValue(qb);
       return qb;
     };
+
+    beforeEach(() => {
+      mockUserRepo.find.mockResolvedValue([
+        { id: 'user-1', name: 'Budi Kasir', email: 'budi@example.test' },
+      ]);
+    });
+
+    it('attaches the acting user name and email', async () => {
+      buildQb();
+
+      const result = await service.findAll('tenant-1', {});
+
+      expect(mockUserRepo.find).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ tenantId: 'tenant-1' }),
+        }),
+      );
+      expect(result.data[0]).toEqual(
+        expect.objectContaining({
+          actorName: 'Budi Kasir',
+          actorEmail: 'budi@example.test',
+        }),
+      );
+    });
+
+    it('leaves actorName null for non-user actors and deleted users without querying for them', async () => {
+      buildQb({
+        getManyAndCount: jest.fn().mockResolvedValue([
+          [
+            { ...mockLog, id: 'log-2', actorType: 'SYSTEM', actorId: null },
+            { ...mockLog, id: 'log-3', actorId: 'user-gone' },
+          ],
+          2,
+        ]),
+      });
+      mockUserRepo.find.mockResolvedValue([]);
+
+      const result = await service.findAll('tenant-1', {});
+
+      expect(mockUserRepo.find).toHaveBeenCalledTimes(1);
+      expect(result.data.map((l) => l.actorName)).toEqual([null, null]);
+    });
+
+    it('skips the user lookup when no log has a user actor', async () => {
+      buildQb({
+        getManyAndCount: jest
+          .fn()
+          .mockResolvedValue([
+            [{ ...mockLog, actorType: 'CONSOLE', actorId: null }],
+            1,
+          ]),
+      });
+
+      await service.findAll('tenant-1', {});
+
+      expect(mockUserRepo.find).not.toHaveBeenCalled();
+    });
 
     it('returns paginated audit logs scoped to tenantId', async () => {
       const qb = buildQb();
