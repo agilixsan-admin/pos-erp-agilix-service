@@ -311,6 +311,7 @@ describe('TaxService', () => {
       mockSettingsRepo.save.mockImplementation((s) => Promise.resolve(s));
 
       const result = await service.updateGlobalConfig('tenant-1', 'user-1', {
+        enableTaxCalculation: false,
         serviceChargeEnabled: true,
         serviceChargeRate: 5,
         serviceChargeName: 'Biaya Layanan',

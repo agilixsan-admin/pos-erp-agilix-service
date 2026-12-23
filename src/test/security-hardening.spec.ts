@@ -39,7 +39,7 @@ describe('Security & Hardening Tests (Phase 18)', () => {
       } as unknown as Repository<Outlet>;
 
       const mockAuditService = { record: jest.fn() } as any;
-      const service = new OutletService(mockRepo, mockAuditService);
+      const service = new OutletService(mockRepo, {} as any, mockAuditService);
 
       // Tenant A attempts to access Tenant B's outlet
       await expect(service.findById(tenantA, 'outlet-b')).rejects.toThrow(
@@ -113,6 +113,7 @@ describe('Security & Hardening Tests (Phase 18)', () => {
 
       const service = new OrderService(
         mockOrderRepo,
+        {} as any,
         {} as any,
         {} as any,
         {} as any,
